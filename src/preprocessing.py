@@ -49,11 +49,24 @@ def clean_and_engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out["eqp_to_tenure_ratio"] = out["eqpdays"] / (out["months"] * 30.4 + eps)
     out["rev_per_mou"] = out["rev_Mean"].clip(lower=0) / (out["mou_Mean"] + eps)
 
+    # 4. Additional behavioral shift & household interaction features
+    out["mou_3m_vs_life_ratio"] = out["avg3mou"] / (out["avgmou"] + 1.0)
+    out["rev_3m_vs_life_ratio"] = out["avg3rev"] / (out["avgrev"] + 1.0)
+    out["mou_curr_vs_3m_ratio"] = out["mou_Mean"] / (out["avg3mou"] + 1.0)
+    out["rev_curr_vs_3m_ratio"] = out["rev_Mean"].clip(lower=0) / (out["avg3rev"] + 1.0)
+    out["active_sub_ratio"] = out["actvsubs"] / (out["uniqsubs"] + eps)
+    out["hnd_price_per_month"] = out["hnd_price"] / (out["eqpdays"] / 30.4 + 1.0)
+    out["is_zero_mou"] = (out["mou_Mean"] == 0).astype(int)
+    out["has_overage"] = (out["ovrrev_Mean"] > 0).astype(int)
+
     # Cap extreme ratios caused by near-zero denominators
     ratio_cols = [
         "drop_blk_rate", "completion_rate", "overage_rev_ratio",
         "mou_3m_vs_6m_ratio", "rev_3m_vs_6m_ratio", "custcare_per_call",
         "eqp_to_tenure_ratio", "rev_per_mou",
+        "mou_3m_vs_life_ratio", "rev_3m_vs_life_ratio",
+        "mou_curr_vs_3m_ratio", "rev_curr_vs_3m_ratio",
+        "active_sub_ratio", "hnd_price_per_month",
     ]
     for col in ratio_cols:
         hi = out[col].quantile(0.995)
@@ -61,6 +74,26 @@ def clean_and_engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         out[col] = out[col].clip(lower=lo, upper=hi)
 
     return out
+
+
+def prepare_native_categorical_df(X_train: pd.DataFrame, X_test: pd.DataFrame):
+    """Prepare DataFrames with native pandas 'category' dtype for LightGBM/XGBoost."""
+    X_tr = X_train.copy()
+    X_te = X_test.copy()
+    cat_cols = X_tr.select_dtypes(exclude=[np.number]).columns.tolist()
+
+    for col in cat_cols:
+        tr_vals = X_tr[col].fillna("Missing").astype(str)
+        cats = sorted(tr_vals.unique().tolist())
+        if "Missing" not in cats:
+            cats.append("Missing")
+        X_tr[col] = pd.Categorical(tr_vals, categories=cats)
+
+        te_vals = X_te[col].fillna("Missing").astype(str)
+        te_vals = te_vals.where(te_vals.isin(cats), "Missing")
+        X_te[col] = pd.Categorical(te_vals, categories=cats)
+
+    return X_tr, X_te
 
 
 def split_features_target(df: pd.DataFrame, test_size: float = 0.2, random_state: int = 42):
