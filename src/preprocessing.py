@@ -59,6 +59,15 @@ def clean_and_engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out["is_zero_mou"] = (out["mou_Mean"] == 0).astype(int)
     out["has_overage"] = (out["ovrrev_Mean"] > 0).astype(int)
 
+    # 5. Deeper top-driver interactions
+    out["months_since_upgrade"] = (out["months"] - out["eqpdays"] / 30.4).clip(lower=0)
+    out["arpu_shift"] = out["rev_Mean"] - out["avgrev"]
+    out["arpu_ratio"] = out["rev_Mean"].clip(lower=0) / (out["avgrev"].clip(lower=0) + 1.0)
+    out["voice_drop_rate"] = out["drop_vce_Mean"] / (out["plcd_vce_Mean"] + 1.0)
+    out["frustration_score"] = out["custcare_Mean"] * out["drop_vce_Mean"]
+    out["eqp_x_mou_drop"] = out["eqpdays"] / (out["mou_curr_vs_3m_ratio"].clip(lower=0) + 0.1)
+    out["rev_change_vs_3m"] = out["rev_Mean"].clip(lower=0) - out["avg3rev"].clip(lower=0)
+
     # Cap extreme ratios caused by near-zero denominators
     ratio_cols = [
         "drop_blk_rate", "completion_rate", "overage_rev_ratio",
@@ -67,6 +76,7 @@ def clean_and_engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         "mou_3m_vs_life_ratio", "rev_3m_vs_life_ratio",
         "mou_curr_vs_3m_ratio", "rev_curr_vs_3m_ratio",
         "active_sub_ratio", "hnd_price_per_month",
+        "arpu_ratio", "voice_drop_rate", "frustration_score", "eqp_x_mou_drop",
     ]
     for col in ratio_cols:
         hi = out[col].quantile(0.995)

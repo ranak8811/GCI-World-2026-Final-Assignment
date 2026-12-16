@@ -1,4 +1,4 @@
-"""Part 4: Model Training, Comparison, Evaluation, and Interpretation."""
+"""Part 4: Model Training, Comparison, Stacking Ensemble, and Interpretation."""
 
 import json
 from pathlib import Path
@@ -24,6 +24,7 @@ from sklearn.metrics import (
 )
 from xgboost import XGBClassifier
 from lightgbm import LGBMClassifier
+from catboost import CatBoostClassifier
 
 from preprocessing import (
     load_raw_data,
@@ -61,8 +62,19 @@ def _compute_metrics(name: str, y_true, y_prob, cv_auc_mean: float, cv_auc_std: 
     }
 
 
+def _prepare_catboost_df(X_train: pd.DataFrame, X_test: pd.DataFrame):
+    """Convert categorical columns to string for CatBoost native handling."""
+    X_tr = X_train.copy()
+    X_te = X_test.copy()
+    cat_cols = X_tr.select_dtypes(include=["category", "object", "string"]).columns.tolist()
+    for col in cat_cols:
+        X_tr[col] = X_tr[col].astype(str)
+        X_te[col] = X_te[col].astype(str)
+    return X_tr, X_te, cat_cols
+
+
 def evaluate_models():
-    """Train, cross-validate, and evaluate baseline and tuned ML models."""
+    """Train, cross-validate, stack, and evaluate baseline and tuned ML models."""
     raw_df = load_raw_data()
     feat_df = clean_and_engineer_features(raw_df)
     X_train, X_test, y_train, y_test = split_features_target(feat_df)
@@ -70,19 +82,16 @@ def evaluate_models():
     test_idx = X_test.index
     test_meta = feat_df.loc[test_idx, ["Customer_ID", "rev_Mean", "eqpdays", "months"]].copy()
 
-    # Preprocessors:
-    # 1) Scaled + OHE for Logistic Regression
     prep_scaled = build_preprocessor(X_train, scale_numeric=True)
     X_train_sc = prep_scaled.fit_transform(X_train)
     X_test_sc = prep_scaled.transform(X_test)
 
-    # 2) Unscaled + OHE for Random Forest / Dummy
     prep_tree = build_preprocessor(X_train, scale_numeric=False)
     X_train_tr = prep_tree.fit_transform(X_train)
     X_test_tr = prep_tree.transform(X_test)
 
-    # 3) Native categorical DataFrames for tuned LightGBM & XGBoost
     X_train_nat, X_test_nat = prepare_native_categorical_df(X_train, X_test)
+    X_train_cb, X_test_cb, cb_cat_cols = _prepare_catboost_df(X_train_nat, X_test_nat)
 
     models = {
         "Dummy Baseline": (DummyClassifier(strategy="most_frequent"), X_train_tr, X_test_tr),
@@ -100,10 +109,10 @@ def evaluate_models():
         ),
         "XGBoost (Tuned)": (
             XGBClassifier(
-                n_estimators=500,
+                n_estimators=550,
                 max_depth=5,
-                learning_rate=0.04,
-                min_child_weight=20,
+                learning_rate=0.035,
+                min_child_weight=25,
                 subsample=0.8,
                 colsample_bytree=0.7,
                 reg_lambda=5.0,
@@ -117,11 +126,11 @@ def evaluate_models():
         ),
         "LightGBM (Tuned)": (
             LGBMClassifier(
-                n_estimators=500,
+                n_estimators=550,
                 max_depth=6,
                 num_leaves=31,
                 min_child_samples=50,
-                learning_rate=0.04,
+                learning_rate=0.035,
                 subsample=0.8,
                 subsample_freq=1,
                 colsample_bytree=0.7,
@@ -134,6 +143,20 @@ def evaluate_models():
             X_train_nat,
             X_test_nat,
         ),
+        "CatBoost (Tuned)": (
+            CatBoostClassifier(
+                iterations=800,
+                depth=6,
+                learning_rate=0.04,
+                l2_leaf_reg=5.0,
+                cat_features=cb_cat_cols,
+                random_seed=42,
+                verbose=0,
+                thread_count=-1,
+            ),
+            X_train_cb,
+            X_test_cb,
+        ),
     }
 
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
@@ -143,10 +166,20 @@ def evaluate_models():
     oof_probs = {}
     test_probs = {}
 
-    print("=== PART 4: IMPROVED MODEL TRAINING & COMPARISON ===")
+    print("=== PART 4: IMPROVED MODEL TRAINING, CATBOOST & STACKING ===")
     for name, (model, X_tr, X_te) in models.items():
-        if name in ("XGBoost (Tuned)", "LightGBM (Tuned)"):
-            oof_p = cross_val_predict(model, X_tr, y_train, cv=cv, method="predict_proba", n_jobs=-1)[:, 1]
+        if name in ("XGBoost (Tuned)", "LightGBM (Tuned)", "CatBoost (Tuned)"):
+            if name == "CatBoost (Tuned)":
+                oof_p = np.zeros(len(y_train))
+                for tr_i, va_i in cv.split(X_tr, y_train):
+                    m_fold = CatBoostClassifier(
+                        iterations=800, depth=6, learning_rate=0.04, l2_leaf_reg=5.0,
+                        cat_features=cb_cat_cols, random_seed=42, verbose=0, thread_count=-1,
+                    )
+                    m_fold.fit(X_tr.iloc[tr_i], y_train.iloc[tr_i])
+                    oof_p[va_i] = m_fold.predict_proba(X_tr.iloc[va_i])[:, 1]
+            else:
+                oof_p = cross_val_predict(model, X_tr, y_train, cv=cv, method="predict_proba", n_jobs=-1)[:, 1]
             oof_probs[name] = oof_p
             fold_aucs = [
                 roc_auc_score(y_train.iloc[va_idx], oof_p[va_idx])
@@ -172,33 +205,53 @@ def evaluate_models():
             f"| Recall: {metrics['test_recall']:.4f} | F1: {metrics['test_f1']:.4f} | Acc: {metrics['test_accuracy']:.4f}"
         )
 
-    # Add 50/50 Blend of Tuned LightGBM + Tuned XGBoost
-    blend_oof = 0.5 * oof_probs["LightGBM (Tuned)"] + 0.5 * oof_probs["XGBoost (Tuned)"]
-    blend_fold_aucs = [
-        roc_auc_score(y_train.iloc[va_idx], blend_oof[va_idx])
-        for _, va_idx in cv.split(X_train_nat, y_train)
+    # 3-Model Stacking Ensemble (LogisticRegression meta-learner on OOF probabilities)
+    stack_X_train = np.column_stack([
+        oof_probs["LightGBM (Tuned)"],
+        oof_probs["XGBoost (Tuned)"],
+        oof_probs["CatBoost (Tuned)"],
+    ])
+    stack_X_test = np.column_stack([
+        test_probs["LightGBM (Tuned)"],
+        test_probs["XGBoost (Tuned)"],
+        test_probs["CatBoost (Tuned)"],
+    ])
+    meta_oof = cross_val_predict(
+        LogisticRegression(max_iter=1000), stack_X_train, y_train, cv=cv, method="predict_proba"
+    )[:, 1]
+    stack_fold_aucs = [
+        roc_auc_score(y_train.iloc[va_idx], meta_oof[va_idx])
+        for _, va_idx in cv.split(stack_X_train, y_train)
     ]
-    blend_test = 0.5 * test_probs["LightGBM (Tuned)"] + 0.5 * test_probs["XGBoost (Tuned)"]
-    blend_metrics = _compute_metrics(
-        "LGBM+XGB Blend", y_test, blend_test, np.mean(blend_fold_aucs), np.std(blend_fold_aucs)
+    meta_model = LogisticRegression(max_iter=1000)
+    meta_model.fit(stack_X_train, y_train)
+    stack_test = meta_model.predict_proba(stack_X_test)[:, 1]
+    print(f"Stacking Meta-Weights (LGBM, XGB, CatBoost): {np.round(meta_model.coef_[0], 3)}")
+
+    stack_metrics = _compute_metrics(
+        "3-Model Stack", y_test, stack_test, np.mean(stack_fold_aucs), np.std(stack_fold_aucs)
     )
-    results.append(blend_metrics)
-    fpr_b, tpr_b, _ = roc_curve(y_test, blend_test)
-    roc_curves["LGBM+XGB Blend"] = (fpr_b, tpr_b, blend_metrics["test_roc_auc"])
+    results.append(stack_metrics)
+    fpr_s, tpr_s, _ = roc_curve(y_test, stack_test)
+    roc_curves["3-Model Stack"] = (fpr_s, tpr_s, stack_metrics["test_roc_auc"])
     print(
-        f"{'LGBM+XGB Blend':20s} | CV AUC: {blend_metrics['cv_roc_auc_mean']:.4f} ± {blend_metrics['cv_roc_auc_std']:.4f} "
-        f"| Test AUC: {blend_metrics['test_roc_auc']:.4f} | PR-AUC: {blend_metrics['test_pr_auc']:.4f} "
-        f"| Recall: {blend_metrics['test_recall']:.4f} | F1: {blend_metrics['test_f1']:.4f} | Acc: {blend_metrics['test_accuracy']:.4f}"
+        f"{'3-Model Stack':20s} | CV AUC: {stack_metrics['cv_roc_auc_mean']:.4f} ± {stack_metrics['cv_roc_auc_std']:.4f} "
+        f"| Test AUC: {stack_metrics['test_roc_auc']:.4f} | PR-AUC: {stack_metrics['test_pr_auc']:.4f} "
+        f"| Recall: {stack_metrics['test_recall']:.4f} | F1: {stack_metrics['test_f1']:.4f} | Acc: {stack_metrics['test_accuracy']:.4f}"
     )
 
     res_df = pd.DataFrame(results).sort_values("test_roc_auc", ascending=False)
     best_name = res_df.iloc[0]["model"]
-    y_prob_best = blend_test if best_name == "LGBM+XGB Blend" else test_probs[best_name]
-    y_pred_best = (y_prob_best >= 0.5).astype(int)
+    y_prob_best = stack_test if best_name == "3-Model Stack" else test_probs[best_name]
 
     print(f"\nBest Model Selected: {best_name} (Test ROC-AUC = {res_df.iloc[0]['test_roc_auc']:.4f})")
-    cm = confusion_matrix(y_test, y_pred_best)
-    print(f"Confusion Matrix ({best_name}, threshold=0.5):\n{cm}")
+    for thresh in [0.50, 0.40]:
+        yp = (y_prob_best >= thresh).astype(int)
+        print(
+            f"  Threshold {thresh:.2f} -> Recall: {recall_score(y_test, yp):.4f}, "
+            f"Precision: {precision_score(y_test, yp):.4f}, F1: {f1_score(y_test, yp):.4f}, "
+            f"Acc: {accuracy_score(y_test, yp):.4f}"
+        )
 
     # Risk Quintile Analysis on Test Set
     test_meta["y_true"] = y_test.values
@@ -220,7 +273,7 @@ def evaluate_models():
     print("\n=== TEST SET RISK QUINTILE ANALYSIS ===")
     print(quintile_summary.to_string(index=False))
 
-    # SHAP on Tuned LightGBM (primary tree interpreter)
+    # SHAP on Tuned LightGBM
     shap_model = fitted_models["LightGBM (Tuned)"]
     shap_sample = X_test_nat.iloc[:2000]
     explainer = shap.TreeExplainer(shap_model)
@@ -236,7 +289,6 @@ def evaluate_models():
     print("\n=== TOP 12 CHURN DRIVERS (MEAN |SHAP|) ===")
     print(shap_df.to_string(index=False))
 
-    # Save structured metrics and quintile summary
     with open(RES_DIR / "model_metrics.json", "w") as f:
         json.dump(results, f, indent=2)
     quintile_summary.to_csv(RES_DIR / "risk_quintiles.csv", index=False)
@@ -261,13 +313,13 @@ def _plot_model_comparison(res_df: pd.DataFrame, roc_curves: dict) -> None:
 
     best_model_name = res_df.iloc[0]["model"]
     for name, (fpr, tpr, auc_val) in roc_curves.items():
-        lw = 2.4 if name == best_model_name else 1.3
+        lw = 2.4 if name == best_model_name else 1.2
         ls = "--" if "Dummy" in name else "-"
         axes[1].plot(fpr, tpr, lw=lw, linestyle=ls, label=f"{name} ({auc_val:.3f})")
     axes[1].set_xlabel("False Positive Rate")
     axes[1].set_ylabel("True Positive Rate (Recall)")
     axes[1].set_title("ROC Curves on Held-Out Test Set (n=20,000)", fontweight="bold")
-    axes[1].legend(loc="lower right", fontsize=8.5)
+    axes[1].legend(loc="lower right", fontsize=8)
 
     plt.tight_layout()
     plt.savefig(FIG_DIR / "model_comparison.png")

@@ -1,0 +1,163 @@
+{
+  "recommended_strategy": "Value-Weighted Targeting: Top 20% by Expected Revenue at Risk (P(churn) x rev_Mean)",
+  "budget_and_parameters": {
+    "full_base_size": 100000,
+    "targeted_pct": 20.0,
+    "offer_cost_per_user_usd": 20.0,
+    "total_campaign_cost_usd": 400000.0,
+    "retention_horizon_months": 6
+  },
+  "value_weighted_top20": {
+    "targeted_customers_100k": 20000,
+    "cohort_churn_rate_pct": 59.38,
+    "true_churners_reached_100k": 11875,
+    "avg_monthly_rev_of_churners_usd": 107.55,
+    "ltv_per_saved_user_usd": 645.29,
+    "total_campaign_cost_usd": 400000.0,
+    "breakeven_winback_rate_pct": 5.22,
+    "sensitivity": [
+      {
+        "winback_rate": 0.1,
+        "saved_users_100k": 1188,
+        "gross_rev_kept_usd": 766286.89,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 366286.89,
+        "roi_pct": 91.6
+      },
+      {
+        "winback_rate": 0.15,
+        "saved_users_100k": 1781,
+        "gross_rev_kept_usd": 1149430.34,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 749430.34,
+        "roi_pct": 187.4
+      },
+      {
+        "winback_rate": 0.2,
+        "saved_users_100k": 2375,
+        "gross_rev_kept_usd": 1532573.78,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 1132573.78,
+        "roi_pct": 283.1
+      },
+      {
+        "winback_rate": 0.25,
+        "saved_users_100k": 2969,
+        "gross_rev_kept_usd": 1915717.23,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 1515717.23,
+        "roi_pct": 378.9
+      },
+      {
+        "winback_rate": 0.3,
+        "saved_users_100k": 3562,
+        "gross_rev_kept_usd": 2298860.67,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 1898860.67,
+        "roi_pct": 474.7
+      }
+    ]
+  },
+  "risk_only_top20": {
+    "targeted_customers_100k": 20000,
+    "cohort_churn_rate_pct": 75.62,
+    "true_churners_reached_100k": 15125,
+    "avg_monthly_rev_of_churners_usd": 55.69,
+    "ltv_per_saved_user_usd": 334.15,
+    "total_campaign_cost_usd": 400000.0,
+    "breakeven_winback_rate_pct": 7.91,
+    "sensitivity": [
+      {
+        "winback_rate": 0.1,
+        "saved_users_100k": 1512,
+        "gross_rev_kept_usd": 505397.17,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 105397.17,
+        "roi_pct": 26.3
+      },
+      {
+        "winback_rate": 0.15,
+        "saved_users_100k": 2269,
+        "gross_rev_kept_usd": 758095.76,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 358095.76,
+        "roi_pct": 89.5
+      },
+      {
+        "winback_rate": 0.2,
+        "saved_users_100k": 3025,
+        "gross_rev_kept_usd": 1010794.35,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 610794.35,
+        "roi_pct": 152.7
+      },
+      {
+        "winback_rate": 0.25,
+        "saved_users_100k": 3781,
+        "gross_rev_kept_usd": 1263492.93,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 863492.93,
+        "roi_pct": 215.9
+      },
+      {
+        "winback_rate": 0.3,
+        "saved_users_100k": 4538,
+        "gross_rev_kept_usd": 1516191.52,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 1116191.52,
+        "roi_pct": 279.0
+      }
+    ]
+  },
+  "untargeted_random20": {
+    "targeted_customers_100k": 20000,
+    "cohort_churn_rate_pct": 50.02,
+    "true_churners_reached_100k": 10005,
+    "avg_monthly_rev_of_churners_usd": 57.53,
+    "ltv_per_saved_user_usd": 345.19,
+    "total_campaign_cost_usd": 400000.0,
+    "breakeven_winback_rate_pct": 11.58,
+    "sensitivity": [
+      {
+        "winback_rate": 0.1,
+        "saved_users_100k": 1000,
+        "gross_rev_kept_usd": 345365.14,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": -54634.86,
+        "roi_pct": -13.7
+      },
+      {
+        "winback_rate": 0.15,
+        "saved_users_100k": 1501,
+        "gross_rev_kept_usd": 518047.71,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 118047.71,
+        "roi_pct": 29.5
+      },
+      {
+        "winback_rate": 0.2,
+        "saved_users_100k": 2001,
+        "gross_rev_kept_usd": 690730.28,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 290730.28,
+        "roi_pct": 72.7
+      },
+      {
+        "winback_rate": 0.25,
+        "saved_users_100k": 2501,
+        "gross_rev_kept_usd": 863412.84,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 463412.84,
+        "roi_pct": 115.9
+      },
+      {
+        "winback_rate": 0.3,
+        "saved_users_100k": 3002,
+        "gross_rev_kept_usd": 1036095.41,
+        "campaign_cost_usd": 400000.0,
+        "net_impact_usd": 636095.41,
+        "roi_pct": 159.0
+      }
+    ]
+  }
+}
